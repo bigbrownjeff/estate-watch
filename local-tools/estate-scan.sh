@@ -87,7 +87,7 @@ PY
 }
 
 mode_txt="last ${SINCE} days"; [ "$full" -eq 1 ] && mode_txt="full history"
-rows=""; errors=0; nrepos=0
+rows=""; errors=0; nrepos=0; adv_repos=0; adv_names=""
 for d in "$ROOT"/*/; do
   [ -d "$d" ] || continue
   name=$(basename "$d")
@@ -155,11 +155,17 @@ for d in "$ROOT"/*/; do
       file_card "estate-scan: $secrets secret finding(s) in $name" "Weekly scan ($mode_txt). Redacted detail under $detail_dir. First locations (rule file commit:line): $locs" "estate-scan-secrets-$name"
     fi
     if [ "$advn" -gt 0 ]; then
-      file_card "estate-scan: $advn dependency advisory group(s) in $name" "Weekly scan. Severity: $adv. Detail under $detail_dir." "estate-scan-advisories-$name"
+      adv_repos=$((adv_repos + 1)); adv_names="$adv_names $name($adv)"
     fi
   fi
   advn=0
 done
+
+# One card for the whole estate's advisories, not one for each repo: a first run
+# finds a backlog in most repos with a lockfile, and a card for each buries the board.
+if [ "$adv_repos" -gt 0 ]; then
+  file_card "estate-scan: dependency advisories in $adv_repos repo(s)" "Weekly scan. Counts by repo:$adv_names. Detail under $detail_dir. An unpinned requirement is matched at its lowest allowed version, so those counts are an upper bound." "estate-scan-advisories"
+fi
 
 {
   echo "# Estate secret and advisory scan, $today"
@@ -171,6 +177,7 @@ done
   printf '%s' "$rows"
   echo
   echo "Repos with ERROR did not complete and are not clean."
+  echo "Advisory counts include development dependencies. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound."
 } > "$report"
 chmod 600 "$report"
 

@@ -54,7 +54,7 @@ check "1 report row counts the secret (at least 1 finding)" 'grep -Eq "^\| leaky
 check "1 exactly one card, for the secret" '[ "$(wc -l < "$CARD_LOG" | tr -d " ")" = 1 ] && [ "$(keys)" = "estate-scan-secrets-leaky" ]'
 check "1 dedupe key carries no date" '! keys | grep -Eq "[0-9]{4}|[0-9]{2}-[0-9]{2}"'
 check "1 card names the rule id and file only" 'grep -q "aws-access-token config.env " "$CARD_LOG"'
-check "1 report holds only allowlisted line shapes" '! grep -Ev "^(# Estate secret and advisory scan, [0-9-]+|Scope: .*|\| Repo \| Secret findings \| Advisories \| Detail \||\|---\|---\|---\|---\||\| [A-Za-z0-9_.-]+ \| ([0-9]+|ERROR) \| [^|]* \| [^|]* \||Repos with ERROR did not complete and are not clean\.)$" "$rep" | grep -qv "^$"'
+check "1 report holds only allowlisted line shapes" '! grep -Ev "^(# Estate secret and advisory scan, [0-9-]+|Scope: .*|\| Repo \| Secret findings \| Advisories \| Detail \||\|---\|---\|---\|---\||\| [A-Za-z0-9_.-]+ \| ([0-9]+|ERROR) \| [^|]* \| [^|]* \||Repos with ERROR did not complete and are not clean\.|Advisory counts include development dependencies\. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound\.)$" "$rep" | grep -qv "^$"'
 check "1 generated secret absent from report, detail, stdout, stderr, cards" '! leaked "$T/out-leak" "$T/leak.stdout" "$T/leak.stderr" "$CARD_LOG"'
 
 # (2) clean repo: no card
@@ -92,7 +92,7 @@ if curl -s -m 8 -o /dev/null https://api.osv.dev/v1/vulns/GHSA-jf85-cpcp-j695; t
 J
   mkrepo "$T/root-adv/vuln"
   rc=$(run adv)
-  check "6 pinned vulnerable package is counted and one advisory card filed" '[ "$rc" = 0 ] && grep -Eq "^\| vuln \| 0 \| [1-9][0-9]* \(" "$T"/out-adv/estate-scan-*.md && [ "$(keys)" = "estate-scan-advisories-vuln" ]'
+  check "6 pinned vulnerable package is counted and one estate-wide advisory card filed" '[ "$rc" = 0 ] && grep -Eq "^\| vuln \| 0 \| [1-9][0-9]* \(" "$T"/out-adv/estate-scan-*.md && [ "$(keys)" = "estate-scan-advisories" ]'
 else
   echo "SKIP 6 advisory count (advisory API not reachable from here)"
 fi
