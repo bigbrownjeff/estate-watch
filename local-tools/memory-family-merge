@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""memory-family-merge plan|apply [--tree DIR] [--out DIR] [--hand FILE] [--date YYYY-MM-DD]
+
+Fold single memory files into the family-*.md files of a memory tree, word for word, each under '## <old file name>'.
+plan   prints which family every single file would join (and which stay single, and why).
+apply  appends the sections, checks every body is present verbatim and every heading unique, moves the originals to
+       <out>/originals with a manifest and UNDO.md, and rewrites MEMORY.md (family keyword lines; pointers to merged files
+       removed). It never rewrites a rule, and it never touches a file it does not merge.
+
+What stays single is decided by a PRIVATE rules file, loaded at run time and never kept in a repository
+(--rules, default ~/data-vaults/claude-memory/family-rules.py). It defines TITLES (family key to title), fam(row) (the
+family key, or a name starting with "_" to keep the file single), kw(name, family) (the index keyword) and, if wanted,
+NOPTR and SEC2FAM. Files over 6,000 bytes, stubs and a name that already heads a family section always stay single.
+Hand rulings: a JSON file {"<file stem>": "<family key or _individual>"} passed with --hand (default <out>/hand.json).
+
+First passes: 27 Nov 2026 (462 files, scripts kept in ~/data-vaults/claude-memory/merged-2026-11-27/) and 12 Dec 2026
+(92 files). Take a full copy of the tree first, and run it only when no other session is writing memory.
+Python 3.9 stdlib only."""
+import argparse, collections, datetime, hashlib, json, os, re, shutil, sys
+
+BIG = 6000
+def split(t):
+    if t.startswith('---'):
+        e = t.find('\n---', 3)
+        if e > 0: return t[3:e], t[e + 4:].lstrip('\n')
+    return '', t
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('mode', choices=['plan', 'apply'])
+    ap.add_argument('--tree', default=os.path.expanduser('~/.claude/projects/-Users-jeffpinto/memory'))
+    ap.add_argument('--date', default=datetime.date.today().isoformat())
+    ap.add_argument('--out'); ap.add_argument('--hand'); ap.add_argument('--rules', default=os.path.expanduser('~/data-vaults/claude-memory/family-rules.py'))
+    a = ap.parse_args(); M = a.tree
+    if not os.path.exists(a.rules): sys.exit('memory-family-merge: no rules file at %s (it is private and lives outside the repository)' % a.rules)
+    ns = {'re': re}; exec(open(a.rules).read(), ns)
+    TITLES = ns['TITLES']; fam = ns['fam']; kw = ns['kw']; NOPTR = ns.get('NOPTR', set()); SEC2FAM = ns.get('SEC2FAM', {})
+    out_dir = a.out or os.path.expanduser('~/data-vaults/claude-memory/merged-%s' % a.date)
+    hand_path = a.hand or os.path.join(out_dir, 'hand.json')
+    hand = json.load(open(hand_path)) if os.path.exists(hand_path) else {}
+    idx = open(os.path.join(M, 'MEMORY.md')).read(); where = {}; sec = None
+    for line in idx.splitlines():
+        if line.startswith('## '): sec = line[3:].strip(); continue
+        for m in re.finditer(r'\[([^\]]*)\]\(([^)]+\.md)\)', line): where.setdefault(m.group(2), (sec, m.group(1)))
+    existing = {}
+    for f in sorted(os.listdir(M)):
+        if f.startswith('family-') and f.endswith('.md'):
+            for m in re.finditer(r'^## (\S+)\s*$', open(os.path.join(M, f)).read(), re.M): existing.setdefault(m.group(1), f)
+    rows = []
+    for f in sorted(os.listdir(M)):
+        if not f.endswith('.md') or f == 'MEMORY.md' or f.startswith('family-'): continue
+        t = open(os.path.join(M, f), errors='replace').read(); fm, body = split(t)
+        def g(k):
+            m = re.search(r'^\s*' + k + r':\s*(.*)$', fm, re.M); return m.group(1).strip().strip('"\'') if m else ''
+        r = dict(f=f, bytes=len(t), type=g('type'), status=g('status'), desc=g('description'), sec=where.get(f, (None, None))[0])
+        r['stub'] = bool(re.search(r'(merged into|redirect|superseded by|moved to) ', body[:400], re.I)) and len(body) < 700
+        fa = fam(r)
+        if fa == '_individual' and r['sec'] in SEC2FAM: fa = SEC2FAM[r['sec']]
+        if f[:-3] in hand: fa = hand[f[:-3]]
+        if fa in TITLES and r['bytes'] > BIG: fa = '_big'
+        if fa in TITLES and not os.path.exists(os.path.join(M, 'family-%s.md' % fa)): fa = '_nofamilyfile'
+        if f[:-3] in existing: fa = '_dup:' + existing[f[:-3]]
+        r['fam'] = fa; rows.append(r)
+    if a.mode == 'plan':
+        c = collections.Counter(r['fam'] for r in rows); print(sorted(c.items(), key=lambda x: -x[1]))
+        for k in sorted(c):
+            names = [r['f'][:-3] + ('' if r['sec'] else '*') for r in rows if r['fam'] == k]
+            print('== %s (%d): %s' % (k, len(names), ' | '.join(names)))
+        print('(* = not in MEMORY.md) index bytes now:', len(idx.encode()))
+        return 0
+    fams = collections.defaultdict(list)
+    for r in rows:
+        if r['fam'] in TITLES: fams[r['fam']].append(r)
+    if not fams: print('nothing to merge'); return 0
+    os.makedirs(os.path.join(out_dir, 'originals'), exist_ok=True)
+    shutil.copy2(os.path.join(M, 'MEMORY.md'), os.path.join(out_dir, 'MEMORY.before.md'))
+    counts = {m.group(1): int(m.group(2)) for m in re.finditer(r'^- \[[^\]]+\]\(family-([a-z-]+)\.md\) \((\d+)\):', idx, re.M)}
+    manifest = {}; written = {}
+    for fa, rs in sorted(fams.items()):
+        fp = os.path.join(M, 'family-%s.md' % fa); txt = open(fp).read().rstrip('\n') + '\n'
+        rs.sort(key=lambda r: r['f']); add = ''
+        for r in rs:
+            name = r['f'][:-3]; raw = open(os.path.join(M, r['f']), errors='replace').read(); fm, body = split(raw)
+            d = re.search(r'^\s*description:\s*(.*)$', fm, re.M); desc = d.group(1).strip() if d else ''
+            ty = re.search(r'^\s*type:\s*(.*)$', fm, re.M); ty = ty.group(1).strip() if ty else ''
+            r['kw'] = kw(name, fa); r['body'] = body.rstrip()
+            add += '\n---\n\n## %s\n\n> type: %s \u00b7 description: %s\n\n%s\n' % (name, ty, desc, r['body'])
+            manifest[r['f']] = dict(family='family-%s.md' % fa, sha=hashlib.sha256(raw.encode()).hexdigest(), body_sha=hashlib.sha256(r['body'].encode()).hexdigest())
+        total = counts.get(fa, 0) + len(rs)
+        txt = re.sub(r': \d+ rules merged verbatim on ([0-9, and-]+?), one section', lambda m: ': %d rules merged verbatim on %s and %s, one section' % (total, m.group(1), a.date), txt, count=1)
+        txt = re.sub(r'(\d+ memories merged on [^\n]*?\.)(?= Each section)', lambda m: m.group(1) + ' %d more were merged on %s (originals: `%s/originals/`).' % (len(rs), a.date, out_dir.replace(os.path.expanduser('~'), '~')), txt, count=1)
+        written[fa] = (fp, txt.rstrip('\n') + '\n' + add, total)
+    for fa, (fp, new, total) in written.items():          # verify in memory before touching the tree
+        for r in fams[fa]:
+            assert new.count('\n## %s\n' % r['f'][:-3]) == 1, ('heading not unique', r['f']); assert r['body'] in new, ('body missing', r['f'])
+    for fa, (fp, new, total) in written.items():
+        tmp = fp + '.tmp'; open(tmp, 'w').write(new); os.replace(tmp, fp); chk = open(fp).read()
+        for r in fams[fa]: assert r['body'] in chk and chk.count('\n## %s\n' % r['f'][:-3]) == 1, r['f']
+        print('family-%s.md: +%d rules -> %d' % (fa, len(fams[fa]), total))
+    merged = {r['f'] for rs in fams.values() for r in rs}
+    for f in sorted(merged):
+        shutil.copy2(os.path.join(M, f), os.path.join(out_dir, 'originals', f))
+        assert hashlib.sha256(open(os.path.join(out_dir, 'originals', f), errors='replace').read().encode()).hexdigest() == manifest[f]['sha'], f
+        os.remove(os.path.join(M, f))
+    json.dump(manifest, open(os.path.join(out_dir, 'manifest.json'), 'w'), indent=0)
+    out = []
+    for line in idx.split('\n'):
+        m = re.match(r'^- \[([^\]]+)\]\((family-([a-z-]+)\.md)\) \((\d+)\): (.*)$', line)
+        if m and m.group(3) in fams:
+            kws = [k.strip() for k in m.group(5).split(';')]
+            for r in fams[m.group(3)]:
+                k = r['kw']
+                while k in kws: k += ' b'
+                kws.append(k)
+            out.append('- [%s](%s) (%d): %s' % (m.group(1), m.group(2), int(m.group(4)) + len(fams[m.group(3)]), '; '.join(kws))); continue
+        if line.startswith('- ') and '](' in line:
+            keep = [e for e in line[2:].split(' \u00b7 ') if not any(('](%s)' % f) in e for f in merged)]
+            if not keep: continue
+            line = '- ' + ' \u00b7 '.join(keep)
+        out.append(line)
+    txt = '\n'.join(out)
+    txt = re.sub(r'\n## [^\n]+\n(?=\n## |\s*$)', '\n', txt)      # a section left with no bullets
+    txt = re.sub(r'\n{3,}', '\n\n', txt).rstrip('\n') + '\n'
+    tmp = os.path.join(M, 'MEMORY.md.tmp'); open(tmp, 'w').write(txt); os.replace(tmp, os.path.join(M, 'MEMORY.md'))
+    open(os.path.join(out_dir, 'UNDO.md'), 'w').write('# Memory family merge, %s\n\n%d memory files were merged word for word into family-*.md.\nmanifest.json maps each original to its family file. MEMORY.before.md is the index as it was.\n\nUndo one rule: copy originals/<name>.md back into the tree, delete its "## <name>" section from the family file, and add a pointer to MEMORY.md.\n' % (a.date, len(merged)))
+    unindexed = [r['f'][:-3] for r in rows if r['fam'] == '_individual' and not r['sec'] and r['f'][:-3] not in NOPTR]
+    print('merged files:', len(merged), '| index bytes:', len(txt.encode()), 'lines:', txt.count('\n'))
+    if unindexed: print('single files with no pointer in MEMORY.md (add a hooked line by hand):', ', '.join(unindexed))
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())

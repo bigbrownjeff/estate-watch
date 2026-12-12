@@ -43,6 +43,13 @@ but it never files tasks or changes repositories: SQLite lint runs without `--fa
 and the worktree janitor runs with `--auto-safe` (since 2026-09-02: it removes only worktrees that are merged, clean and fully on origin; everything else is listed for a human). Synchronize/check the installed
 copies with `scripts/sync-local-tools.sh --install|--check`.
 
+`local-tools/memory-family-merge` folds single memory files into the `family-*.md` files of the memory tree, word for word, when
+the always-loaded index nears its load limit (`plan` lists which family each note would join; `apply` appends, checks every
+body is present verbatim, archives the originals under `~/data-vaults/claude-memory/merged-<date>/` and rewrites the index).
+Which family a note joins, and which notes stay single, is decided by a private rules file that is loaded at run time and
+is never kept in this repository. It was run by hand on 2026-11-27 (462 files) and as this tool's first pass on 2026-12-12 (92 files). It needs Jeff's word, a
+full copy of the tree first, and no other session writing memory. Test: `python3 local-tools/tests/test_memory_family_merge.py`.
+
 `local-tools/log-rotate.py` is the versioned source for rotate-with-retention on logs
 that grow without bound (board#1125: `/opt/homebrew/var/log/ollama.log` had no rotation
 of any kind and is the only record of ollama model usage, so it is copy-truncated and

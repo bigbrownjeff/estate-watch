@@ -25,6 +25,7 @@ rows=(
   "local-tools/board-ref|$HOME/.claude/bin/board-ref|0755"
   "local-tools/handoff-vault-sweep|$HOME/.claude/bin/handoff-vault-sweep|0755"
   "local-tools/memory-index-health|$HOME/.claude/bin/memory-index-health|0755"
+  "local-tools/memory-family-merge|$HOME/.claude/bin/memory-family-merge|0755"
   "local-tools/cloudflared-upgrade-watch|$HOME/.claude/bin/cloudflared-upgrade-watch|0755"
   "local-tools/crash-evidence|$HOME/.claude/bin/crash-evidence|0755"
   "local-tools/tests/test_crash_evidence.sh|$HOME/.claude/bin/tests/test_crash_evidence.sh|0755"
