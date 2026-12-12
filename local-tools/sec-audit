@@ -1,0 +1,157 @@
+#!/bin/bash
+# sec-audit: the estate's one door to Cloudflare's security-audit skill.
+#
+# The skill (github.com/cloudflare/security-audit-skill, MIT) is vendored at a
+# pinned commit OUTSIDE every repo and outside ~/.claude/skills, so its own
+# SKILL.md never loads into a session. That file tells the driver to use the
+# session's model for every reviewer; in a Fable session that is a Fable fleet.
+# This script is the only caller, and it fixes what the skill leaves open:
+#   - the vendored tree must match a pinned hash, or nothing runs;
+#   - reviewers run only through the skill's own claude harness (Read, Grep and
+#     Glob only), on sonnet or opus, never the session's model;
+#   - every reviewer has a turn cap and a spend cap;
+#   - a full audit that needs more agents than SEC_AUDIT_MAX_AGENTS stops and
+#     prints the count, so a person approves it first;
+#   - output goes under ~/.claude/security-audit, never inside a repo;
+#   - the skill's dependency step (scan-deps) is never called: it sends package
+#     names out and can download and unpack third-party archives. estate-scan.sh
+#     covers dependency advisories offline.
+#
+#   sec-audit verify
+#   sec-audit diff [--repo DIR] [--base REF] [--fail-on high|medium|never]
+#   sec-audit plan --repo DIR [--scope PATH]...
+#   sec-audit run  --repo DIR [--scope PATH]... [--agents-ok N]
+#
+# Exit: diff returns the gate's code (0 pass, 1 a finding blocks, 2 the review
+# did not run, 4 partial). run: 0 complete, 3 the report is written and names
+# a gap. 5 the vendored skill does not match its pin.
+# 6 a model that is not allowed. 7 more agents than approved. 64 usage.
+set -u
+set -o pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:$PATH"
+# A repo's own git config must not start a program when the skill runs git.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false
+
+SKILL="${SEC_AUDIT_SKILL_DIR:-$HOME/.claude/vendor/security-audit-skill/b76cf16/skills/security-audit}"
+PIN="${SEC_AUDIT_TREE_SHA256:-34d7d3cd7faa6c244f10e6cc470867900c377519bce1a4f2755cc4ea221a1bf4}"
+OUT_ROOT="${SEC_AUDIT_OUT:-$HOME/.claude/security-audit}"
+UNIT_MODEL="${SEC_AUDIT_UNIT_MODEL:-sonnet}"
+CHECK_MODEL="${SEC_AUDIT_CHECK_MODEL:-opus}"
+EFFORT="${SEC_AUDIT_EFFORT:-medium}"
+MAX_AGENTS="${SEC_AUDIT_MAX_AGENTS:-10}"
+CLAUDE_BIN="${SEC_AUDIT_CLAUDE:-claude}"
+
+say() { echo "sec-audit: $*"; }
+die() { code="$1"; shift; echo "sec-audit: $*" >&2; exit "$code"; }
+
+tree_hash() { ( cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1 ); }
+
+verify() {
+  [ -f "$SKILL/SKILL.md" ] || die 5 "no vendored skill at $SKILL"
+  got="$(tree_hash "$SKILL")"
+  [ "$got" = "$PIN" ] || die 5 "the vendored skill does not match its pin (have $got); vet the new tree, then change the pin in this script"
+}
+
+# Allowlist: a reviewer runs on one of these and nothing else.
+allowed_model() {
+  case "$1" in
+    sonnet|opus|haiku) return 0 ;;
+    *) die 6 "model '$1' is not allowed for reviewers (sonnet, opus or haiku only)" ;;
+  esac
+}
+
+# agents MODEL TURNS DOLLARS PACKETS REPLIES MARKER PARALLEL
+agents() {
+  allowed_model "$1"
+  mkdir -p "$5"
+  node "$SKILL/delegate/run-agents.cjs" --harness claude --model "$1" --effort "$EFFORT" \
+    --launcher "$CLAUDE_BIN --max-turns $2 --max-budget-usd $3" \
+    --packets "$4" --replies "$5" --repo "$REPO" --marker "$6" \
+    --parallel "$7" --timeout 1200 --yes
+}
+
+REPO="."; BASE=""; FAIL_ON="high"; AGENTS_OK=0; SCOPE_ARGS=""
+cmd="${1:-}"; [ -n "$cmd" ] && shift
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --repo) REPO="${2:?}"; shift 2 ;;
+    --base) BASE="${2:?}"; shift 2 ;;
+    --fail-on) FAIL_ON="${2:?}"; shift 2 ;;
+    --agents-ok) AGENTS_OK="${2:?}"; shift 2 ;;
+    --scope) SCOPE_ARGS="$SCOPE_ARGS --scope ${2:?}"; shift 2 ;;
+    *) die 64 "unknown option $1" ;;
+  esac
+done
+
+case "$cmd" in verify|diff|plan|run) ;; *) die 64 "usage: sec-audit verify | diff | plan | run (see the header of this file)" ;; esac
+verify
+[ "$cmd" = "verify" ] && { say "vendored skill matches its pin ($PIN)"; exit 0; }
+
+REPO="$(cd "$REPO" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)" || die 64 "--repo is not inside a git checkout"
+name="$(basename "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir | sed 's#/\.git$##')")"
+day="$(date +%Y-%m-%d)"
+mkdir -p "$OUT_ROOT" && chmod 700 "$OUT_ROOT"
+
+if [ "$cmd" = "diff" ]; then
+  if [ -z "$BASE" ]; then
+    BASE="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
+      || die 64 "cannot tell the default branch; pass --base origin/<branch>"
+  fi
+  branch="$(printf '%s' "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" | tr -c 'A-Za-z0-9._-' '_')"
+  out="$OUT_ROOT/$name/diff-$day-$branch"
+  rm -rf "$out/packets" "$out/replies"; mkdir -p "$out/packets"
+  node "$SKILL/diff-review/build-packet.cjs" --repo "$REPO" --base "$BASE" --head HEAD \
+    --out "$out/packets/review.md" --meta "$out/review-meta.json" --budget 16
+  rc=$?
+  [ "$rc" -eq 10 ] && { say "nothing to review against $BASE"; exit 0; }
+  [ "$rc" -eq 0 ] || die 2 "the review packet was not built (exit $rc)"
+  agents "$UNIT_MODEL" 20 1.00 "$out/packets" "$out/replies" "=== CHANGE DATA ===" 1 \
+    || die 2 "the reviewer left no reply; this is not a pass"
+  node "$SKILL/diff-review/gate.cjs" --input "$out/replies/review.txt" --meta "$out/review-meta.json" \
+    --repo "$REPO" --fail-on "$FAIL_ON" --markdown "$out/review-comment.md" --json "$out/review-result.json"
+  rc=$?
+  say "review: $out/review-comment.md"
+  exit "$rc"
+fi
+
+# plan and run
+out="$OUT_ROOT/$name/$day"
+mkdir -p "$out"
+# shellcheck disable=SC2086
+node "$SKILL/unit-review/plan-units.cjs" --repo "$REPO" --out "$out/plan" --max-files 8 --budget 8 $SCOPE_ARGS \
+  || die 2 "the plan was not written"
+units="$(find "$out/plan/packets" -name '*.md' | wc -l | tr -d ' ')"
+planned=$((units + 2))
+say "plan: $units unit reviewers on $UNIT_MODEL, then 1 checker for each 10 findings and 1 cross-unit agent on $CHECK_MODEL: about $planned agents"
+[ "$cmd" = "plan" ] && { say "nothing started; plan is in $out/plan"; exit 0; }
+
+limit="$MAX_AGENTS"; [ "$AGENTS_OK" -gt "$limit" ] && limit="$AGENTS_OK"
+[ "$planned" -le "$limit" ] || die 7 "$planned agents planned, $limit approved; narrow with --scope or rerun with --agents-ok $planned once a person has agreed"
+
+M="--plan $out/plan/plan.json --results $out/results --out $out/report --repo $REPO --sarif $out/report/audit.sarif --model $UNIT_MODEL --effort $EFFORT --check-severity low"
+agents "$UNIT_MODEL" 20 1.50 "$out/plan/packets" "$out/results" "=== REVIEW DATA ===" 4 \
+  || say "a unit has no reply; the merge will list it under Not reviewed"
+# shellcheck disable=SC2086
+node "$SKILL/unit-review/merge-units.cjs" $M --check-packets "$out/check" || die 2 "merge failed"
+if [ -d "$out/check" ]; then
+  agents "$CHECK_MODEL" 25 3.00 "$out/check" "$out/check-results" "=== FINDINGS TO CHECK ===" 2 \
+    || say "a check prompt has no reply"
+  # shellcheck disable=SC2086
+  node "$SKILL/unit-review/merge-units.cjs" $M --verdicts "$out/check-results" || die 2 "merge of the verdicts failed"
+fi
+node "$SKILL/unit-review/cross-unit.cjs" --report "$out/report/findings.json" --plan "$out/plan/plan.json" \
+  --out "$out/cross-unit" --repo "$REPO" || die 2 "cross-unit prompts were not written"
+if ls "$out/cross-unit"/x*.md >/dev/null 2>&1; then
+  mkdir -p "$out/cross-unit-packets" && cp "$out/cross-unit"/x*.md "$out/cross-unit-packets/"
+  agents "$CHECK_MODEL" 30 4.00 "$out/cross-unit-packets" "$out/cross-unit-replies" "=== CROSS-UNIT DATA ===" 1 \
+    || say "the cross-unit agent left no reply"
+  node "$SKILL/unit-review/cross-unit.cjs" --report "$out/report/findings.json" --packets "$out/cross-unit" \
+    --replies "$out/cross-unit-replies" --out "$out/report" --repo "$REPO" || say "cross-unit merge failed"
+fi
+node "$SKILL/unit-review/final-report.cjs" --out "$out"; rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || die 2 "the final report was not written (exit $rc)"
+say "report: $out/FINAL-REPORT.md (private: it lists defects that are not fixed)"
+if [ "$rc" -eq 3 ]; then
+  say "the report names a gap: read its Gaps section. A finding that the cross-unit pass added has had no second check; treat it as an unchecked lead."
+  exit 3
+fi
