@@ -122,7 +122,10 @@ for d in "$ROOT"/*/; do
        -o -name requirements.txt -o -name Cargo.lock -o -name go.mod \) -print 2>/dev/null | head -1)
   if [ -n "$lock" ]; then
     oj="$tmp/$name.osv.json"
-    osv-scanner scan -r --format json --output-file "$oj" "$d" >"$tmp/osv.out" 2>&1
+    # Offline matching: the advisory databases are downloaded and the comparison
+    # runs here, so no repo's dependency list leaves this machine.
+    osv-scanner scan -r --offline-vulnerabilities --download-offline-databases \
+      --format json --output-file "$oj" "$d" >"$tmp/osv.out" 2>&1
     orc=$?
     case "$orc" in
       0|1)
@@ -161,7 +164,7 @@ done
 {
   echo "# Estate secret and advisory scan, $today"
   echo
-  echo "Scope: $nrepos repos under the scan root; gitleaks history ($mode_txt, values redacted); osv-scanner on lockfiles."
+  echo "Scope: $nrepos repos under the scan root; gitleaks history ($mode_txt, values redacted); osv-scanner on lockfiles (matched offline against downloaded advisory databases)."
   echo
   echo "| Repo | Secret findings | Advisories | Detail |"
   echo "|---|---|---|---|"
