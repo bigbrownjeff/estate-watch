@@ -54,6 +54,7 @@ rows=(
   "local-tools/tests/test_interpreter_lint.py|$HOME/.claude/bin/tests/test_interpreter_lint.py|0755"
   "local-tools/deliverables-sweep.py|$HOME/.claude/bin/deliverables-sweep.py|0755"
   "local-tools/ops-snapshot.sh|$HOME/.claude/bin/ops-snapshot.sh|0755"
+  "local-tools/estate-scan.sh|$HOME/.claude/bin/estate-scan.sh|0755"
   # test_ops_snapshot.sh is deliberately NOT installed: it mutates the script under
   # test, and an install row would point that mutation at the production nightly
   # script (~/.claude/bin/ops-snapshot.sh) instead of a repo-local copy. Run it from
