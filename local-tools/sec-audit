@@ -23,7 +23,8 @@
 #   sec-audit run  --repo DIR [--scope PATH]... [--agents-ok N]
 #
 # Exit: diff returns the gate's code (0 pass, 1 a finding blocks, 2 the review
-# did not run, 4 partial). 5 the vendored skill does not match its pin.
+# did not run, 4 partial). run: 0 complete, 3 the report is written and names
+# a gap. 5 the vendored skill does not match its pin.
 # 6 a model that is not allowed. 7 more agents than approved. 64 usage.
 set -u
 set -o pipefail
@@ -147,5 +148,10 @@ if ls "$out/cross-unit"/x*.md >/dev/null 2>&1; then
   node "$SKILL/unit-review/cross-unit.cjs" --report "$out/report/findings.json" --packets "$out/cross-unit" \
     --replies "$out/cross-unit-replies" --out "$out/report" --repo "$REPO" || say "cross-unit merge failed"
 fi
-node "$SKILL/unit-review/final-report.cjs" --out "$out" || die 2 "the final report was not written"
+node "$SKILL/unit-review/final-report.cjs" --out "$out"; rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || die 2 "the final report was not written (exit $rc)"
 say "report: $out/FINAL-REPORT.md (private: it lists defects that are not fixed)"
+if [ "$rc" -eq 3 ]; then
+  say "the report names a gap: read its Gaps section. A finding that the cross-unit pass added has had no second check; treat it as an unchecked lead."
+  exit 3
+fi

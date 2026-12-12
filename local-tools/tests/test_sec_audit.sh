@@ -32,7 +32,7 @@ if (name === "merge-units") {
   if (arg("--check-packets")) put(path.join(arg("--check-packets"), "check-001.md"), "c");
 }
 if (name === "cross-unit" && !arg("--replies")) put(path.join(arg("--out"), "x001.md"), "x");
-if (name === "final-report") put(path.join(arg("--out"), "FINAL-REPORT.md"), "r");
+if (name === "final-report") { put(path.join(arg("--out"), "FINAL-REPORT.md"), "r"); process.exit(Number(process.env.FINAL_RC || 0)); }
 N
 for f in delegate/run-agents diff-review/build-packet diff-review/gate unit-review/plan-units \
          unit-review/merge-units unit-review/cross-unit unit-review/final-report; do
@@ -100,6 +100,14 @@ check "5 unit reviewers on sonnet, the checker and the cross-unit agent on opus"
   '[ "$(grep -c "^run-agents .*--model sonnet " "$CALL_LOG")" = 1 ] && [ "$(grep -c "^run-agents .*--model opus " "$CALL_LOG")" = 2 ]'
 check "5 every reviewer run carries a turn cap and a spend cap" \
   '[ "$(grep -c "^run-agents .*--max-turns [0-9]* --max-budget-usd [0-9.]*" "$CALL_LOG")" = "$(calls run-agents)" ]'
+
+# 5b. a report with a gap is still a report: exit 3 and a plain warning, never "not written"
+reset
+FINAL_RC=3 /bin/bash "$TOOL" run --repo "$R" > "$T/o5d" 2>&1; rc=$?
+check "5b a report that names a gap exits 3 and says so" '[ "$rc" = 3 ] && grep -q "names a gap" "$T/o5d" && ! grep -q "not written" "$T/o5d"'
+reset
+FINAL_RC=1 /bin/bash "$TOOL" run --repo "$R" > "$T/o5e" 2>&1; rc=$?
+check "5b any other failure of the final report is an error" '[ "$rc" = 2 ] && grep -q "not written" "$T/o5e"'
 
 # 6. the dependency-source fetch is never called
 check "6 no call to scan-deps outside comments" '[ "$(grep -v "^ *#" "$TOOL" | grep -c "scan-deps")" = 0 ]'

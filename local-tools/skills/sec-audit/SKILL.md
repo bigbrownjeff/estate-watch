@@ -32,6 +32,7 @@ A `THREAT-MODEL.md` at the repository root makes both reviews more accurate: who
 ## Limits
 
 - No code is run. Findings are leads.
+- `run` exits 3 when the report names a gap. The usual gap: the cross-unit pass added a finding, and this command does not run a second check on those. Treat such a finding as an unchecked lead and read the code.
 - Dependency advisories are not this tool's job here: the weekly `estate-scan.sh` does them offline.
 - The skill's dependency step is never used: it sends package names out and can download third-party archives.
 - To move to a newer upstream commit: vet the new tree first, vendor it beside the old one, then change the pin in `sec-audit`.
