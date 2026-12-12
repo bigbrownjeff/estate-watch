@@ -390,4 +390,13 @@ PY_EOF
   echo "**Worktree-scratch sum** (_wt, .worktrees, lantern-wt*): ${wt_gb} GB — see Worktree janitor dry run above for per-worktree disposition, never delete from this total alone"
 } >> "$report" || true
 
+# Weekly secret + advisory scan. Its failure is printed but never changes this job's exit code.
+scan_out=$("$(dirname "${BASH_SOURCE[0]}")/estate-scan.sh" 2>&1); scan_rc=$?
+{
+  echo
+  echo "**Secret and advisory scan:** exit ${scan_rc}"
+  echo "$(printf '%s' "$scan_out" | tail -1)"
+} >> "$report" || true
+[ "$scan_rc" -ne 0 ] && echo "estate-scan failed (exit ${scan_rc}): $(printf '%s' "$scan_out" | tail -3)" >&2
+
 echo "$report"
