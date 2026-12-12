@@ -124,7 +124,10 @@ for d in "$ROOT"/*/; do
     oj="$tmp/$name.osv.json"
     # Offline matching: the advisory databases are downloaded and the comparison
     # runs here, so no repo's dependency list leaves this machine.
-    osv-scanner scan -r --offline-vulnerabilities --download-offline-databases \
+    # --no-resolve: a requirements file is read as written. Resolving what it pulls
+    # in asks a public service about each package, and with no network it fails
+    # outright (exit 127) when a requirement has no pinned version.
+    osv-scanner scan -r --no-resolve --offline-vulnerabilities --download-offline-databases \
       --format json --output-file "$oj" "$d" >"$tmp/osv.out" 2>&1
     orc=$?
     case "$orc" in
@@ -164,7 +167,7 @@ done
 # One card for the whole estate's advisories, not one for each repo: a first run
 # finds a backlog in most repos with a lockfile, and a card for each buries the board.
 if [ "$adv_repos" -gt 0 ]; then
-  file_card "estate-scan: dependency advisories in $adv_repos repo(s)" "Weekly scan. Counts by repo:$adv_names. Detail under $detail_dir. An unpinned requirement is matched at its lowest allowed version, so those counts are an upper bound." "estate-scan-advisories"
+  file_card "estate-scan: dependency advisories in $adv_repos repo(s)" "Weekly scan. Counts by repo:$adv_names. Detail under $detail_dir. An unpinned requirement is matched at its lowest allowed version, so those counts are an upper bound. A requirements file is read as written: packages it pulls in are not checked." "estate-scan-advisories"
 fi
 
 {
@@ -177,7 +180,7 @@ fi
   printf '%s' "$rows"
   echo
   echo "Repos with ERROR did not complete and are not clean."
-  echo "Advisory counts include development dependencies. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound."
+  echo "Advisory counts include development dependencies. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound. A requirements file is read as written: packages it pulls in are not checked."
 } > "$report"
 chmod 600 "$report"
 
