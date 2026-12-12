@@ -54,7 +54,7 @@ check "1 report row counts the secret (at least 1 finding)" 'grep -Eq "^\| leaky
 check "1 exactly one card, for the secret" '[ "$(wc -l < "$CARD_LOG" | tr -d " ")" = 1 ] && [ "$(keys)" = "estate-scan-secrets-leaky" ]'
 check "1 dedupe key carries no date" '! keys | grep -Eq "[0-9]{4}|[0-9]{2}-[0-9]{2}"'
 check "1 card names the rule id and file only" 'grep -q "aws-access-token config.env " "$CARD_LOG"'
-check "1 report holds only allowlisted line shapes" '! grep -Ev "^(# Estate secret and advisory scan, [0-9-]+|Scope: .*|\| Repo \| Secret findings \| Advisories \| Detail \||\|---\|---\|---\|---\||\| [A-Za-z0-9_.-]+ \| ([0-9]+|ERROR) \| [^|]* \| [^|]* \||Repos with ERROR did not complete and are not clean\.|Advisory counts include development dependencies\. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound\.)$" "$rep" | grep -qv "^$"'
+check "1 report holds only allowlisted line shapes" '! grep -Ev "^(# Estate secret and advisory scan, [0-9-]+|Scope: .*|\| Repo \| Secret findings \| Advisories \| Detail \||\|---\|---\|---\|---\||\| [A-Za-z0-9_.-]+ \| ([0-9]+|ERROR) \| [^|]* \| [^|]* \||Repos with ERROR did not complete and are not clean\.|Advisory counts include development dependencies\. An unpinned requirement is matched at its lowest allowed version, so that count is an upper bound\. A requirements file is read as written: packages it pulls in are not checked\.)$" "$rep" | grep -qv "^$"'
 check "1 generated secret absent from report, detail, stdout, stderr, cards" '! leaked "$T/out-leak" "$T/leak.stdout" "$T/leak.stderr" "$CARD_LOG"'
 
 # (2) clean repo: no card
@@ -96,6 +96,16 @@ J
 else
   echo "SKIP 6 advisory count (advisory API not reachable from here)"
 fi
+
+# (7) a requirements file whose dependency tree cannot be resolved must not end in a
+# scanner error. Seen 12 Dec 2026: this pin made osv-scanner exit 127 ("no candidates
+# at all for" one of its dependencies) until the scan stopped resolving.
+mkdir -p "$T/root-req/treepin"
+printf 'arize-phoenix==19.10.0\n' > "$T/root-req/treepin/requirements.txt"
+mkrepo "$T/root-req/treepin"
+rc=$(run req)
+check "7 a requirements pin with an unresolvable tree gets a count, not an ERROR row" '[ "$rc" = 0 ] && grep -Eq "^\| treepin \| 0 \| ([0-9]+ \(|none)" "$T"/out-req/estate-scan-*.md'
+check "7 the scanner is called with resolution off (comments do not count)" '[ "$(grep -v "^ *#" "$TOOL" | grep -c -- "osv-scanner scan -r --no-resolve ")" = 1 ]'
 
 echo "RESULT fails=$fails"
 [ "$fails" = 0 ]
