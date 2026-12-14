@@ -27,7 +27,7 @@
 #   - launchd-safe: no tty needed, gh/python3 resolved from absolute paths.
 #
 # Taxonomy (2026-08-27): Project is a single-select. The name passed as <project> is
-# mapped through ~/.claude/todos/project-aliases.json to a canonical option (unknown
+# mapped through ~/.claude/board-taxonomy/project-aliases.json to a canonical option (unknown
 # names land on "other"), and Group is derived from the same map. The raw name is
 # always preserved in the card body as "project-raw: <name>".
 #
@@ -108,7 +108,11 @@ PENDING = os.path.join(FAILDIR, "pending-board.jsonl")
 CACHE   = os.path.join(FAILDIR, "board-cache.json")
 CACHE_TTL = 600  # s — item-list is expensive GraphQL; burst callers (fleet-sentinel) share one fetch
 CACHE_VERSION = 2  # v2 caches ALL items (Done included); a v1 cache is ignored
-ALIAS_FILE = os.path.expanduser("~/.claude/todos/project-aliases.json")
+# Home of the alias map: ~/.claude/board-taxonomy/. It used to live in ~/.claude/todos, Claude Code's
+# own todo store, whose 30-day cleanup removed it three times (creak 55, board card 2467). The
+# legacy path is read only as a fallback so a not-yet-moved copy still works.
+ALIAS_FILE = os.environ.get("FAILTASK_ALIAS_FILE") or os.path.expanduser("~/.claude/board-taxonomy/project-aliases.json")
+ALIAS_FILE_LEGACY = os.path.expanduser("~/.claude/todos/project-aliases.json")
 
 DRYRUN = os.environ.get("FAILTASK_DRY_RUN") == "1"
 
@@ -172,7 +176,10 @@ def load_taxonomy():
     """{'aliases':{raw->canonical}, 'group_of':{canonical->Group},
         'project_options':{canonical->optionId}, 'group_options':{Group->optionId}}"""
     try:
-        with open(ALIAS_FILE) as f:
+        src = ALIAS_FILE
+        if not os.path.exists(src) and os.path.exists(ALIAS_FILE_LEGACY) and not os.environ.get("FAILTASK_ALIAS_FILE"):
+            src = ALIAS_FILE_LEGACY
+        with open(src) as f:
             d = json.load(f)
         for k in ("aliases", "group_of", "project_options", "group_options"):
             if k not in d:

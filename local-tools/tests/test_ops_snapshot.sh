@@ -112,7 +112,7 @@ echo "memory snapshot 1" > "$FAKE_HOME/data-vaults/claude-memory/mem1.bin"
 # denylist of the forbidden names would put "secrets" and ".env" as literal
 # strings into this committed test for no reason; the allowlist form fails
 # on anything unexpected instead, which is the case actually feared here.
-CLAUDE_ALLOWED="bin hooks agents agent-memory skills commands failures links todos bundles handoffs-archive memory handoffs observability jobs scheduled scheduled-tasks watch state"
+CLAUDE_ALLOWED="bin hooks agents agent-memory skills commands failures links todos board-taxonomy bundles handoffs-archive memory handoffs observability jobs scheduled scheduled-tasks watch state"
 HOME_ALLOWED="local-bin .gitignore_global"
 
 # T4 (P2): pure check -- prints the space-separated names present in $1 that
