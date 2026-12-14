@@ -16,6 +16,8 @@ noticed or relaunched them:
                              error card if the relaunch does not take. No storms.
   CHECK C  stale PRs       — open PRs idle > 18h across the active repos -> one
                              rollup card. One gh call per repo (quota-polite).
+  CHECK G  stale backups   — ops-snapshot's four last-ok.json markers older than
+                             36h (or missing/unreadable) -> one rollup card.
 
 Cost discipline: pure shell / sqlite / gh. NO claude/LLM calls — it runs 4x/day
 forever and must cost nothing (usage-limit guardrail).
@@ -855,6 +857,54 @@ def check_missed_slots(cfg, state):
         plog("CHECK D: catch-up kickstart %s (slot %s missed while asleep)" % (label, key))
 
 
+# ---------------------------------------------------------------- CHECK G
+STALE_MARKERS = [
+    "~/data-vaults/ops-vault/last-ok.json",
+    "~/data-vaults/claude-memory-offsite/last-ok.json",
+    "~/data-vaults/estate-secrets-offsite/last-ok.json",
+    "~/data-vaults/audio-notes-offsite/last-ok.json",
+]
+
+
+def stale_markers(paths, now, max_h):
+    """Return [(path, why)] for markers older than max_h, missing or unreadable.
+    heal-sweep only closes cards when a marker is newer; this opens one when it ages."""
+    out = []
+    for rel in paths:
+        path = os.path.expanduser(rel)
+        if not os.path.isfile(path):
+            out.append((rel, "missing"))
+            continue
+        try:
+            ts = load_json(path, None)["last_ok"]
+            t = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+        except Exception as e:
+            out.append((rel, "unreadable (%s)" % type(e).__name__))
+            continue
+        age_h = (now - t) / 3600
+        if age_h > max_h:
+            out.append((rel, "last_ok %.0fh ago" % age_h))
+    return out
+
+
+def check_stale_backups(cfg):
+    paths = cfg.get("pulse_backup_markers", STALE_MARKERS)
+    max_h = cfg.get("pulse_backup_stale_hours", 36)
+    stale = stale_markers(paths, time.time(), max_h)
+    plog("CHECK G: %d of %d backup marker(s) older than %dh" % (len(stale), len(paths), max_h))
+    if not stale:
+        return
+    body = (
+        "Backup markers with no fresh last_ok in over %dh:\n\n%s\n\n"
+        "A leg that silently stopped never fails, so nothing else reports it. Kickstart\n"
+        "the lane (launchctl print gui/501/<label> for runs and last exit), read its log,\n"
+        "then confirm last_ok moved. One rolled-up card, deduped (key pulse:stale-backups)."
+        % (max_h, "\n".join("- %s: %s" % (p, w) for p, w in stale))
+    )
+    file_card("ops-routines", "estate-pulse: %d stale backup marker(s)" % len(stale),
+              body, "pulse:stale-backups", "warn")
+
+
 def main():
     os.makedirs(FAILDIR, exist_ok=True)
     cfg = load_json(CONFIG, {})
@@ -869,6 +919,7 @@ def main():
             check_launchd_exits(cfg)
             state = check_loops(cfg, state)
             check_stale_prs(cfg)
+            check_stale_backups(cfg)
             check_cloud_issues(cfg)
             check_missed_slots(cfg, state)
         else:
