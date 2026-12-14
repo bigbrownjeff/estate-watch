@@ -170,6 +170,15 @@ jobs:
           check_url "gated:photos"         "https://photos.jeffpinto.com/" gated "cold-waterfall-c527.cloudflareaccess.com"
           check_url "gated:lab"            "https://lab.jeffpinto.com/" gated "cold-waterfall-c527.cloudflareaccess.com"
           check_url "gated:lantern-tuning" "https://tuning.lantern.family/" gated "cold-waterfall-c527.cloudflareaccess.com"
+          # Gated pairs (board 879): Access covers the custom domain only; *.pages.dev
+          # sits in no zone, so a deploy that ships no functions/_middleware.js serves
+          # the page open on the twin while the custom domain looks fine. A healthy twin
+          # redirects to the canonical host and on to Access, so the same gated check
+          # applies: a 200 that stays on pages.dev reads DOWN. Only guessable twin names
+          # are listed (persona-chat's carries a random suffix and stays out of this repo).
+          check_url "gated:cashflow-twin"  "https://jeffpinto-cashflow.pages.dev/" gated "cold-waterfall-c527.cloudflareaccess.com"
+          check_url "gated:launchpad-twin" "https://jeffpinto-links.pages.dev/" gated "cold-waterfall-c527.cloudflareaccess.com"
+          check_url "gated:puppy-twin"     "https://puppy-pinto.pages.dev/" gated "cold-waterfall-c527.cloudflareaccess.com"
           # Laptop heartbeat (dead-man's-switch): gist timestamp fresh?
           hb=$(curl -s -m 20 "$HEARTBEAT_RAW" | head -1 | tr -d '[:space:]')
           if [ -z "$hb" ]; then
