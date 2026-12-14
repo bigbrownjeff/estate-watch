@@ -6,45 +6,75 @@ source_id=session-<stem>), the gap the weekly projects-hygiene report prints as
 first prose paragraphs (<=600 chars) through notes-vault/bin/log-session.sh; the
 handoff file stays the record. Two repos sharing a filename with different
 content are skipped and listed (log them by hand with a repo-suffixed id).
+The local database trails the record (the vault of record is remote), so a handoff the
+local copy calls missing is confirmed against `notes_vault remote note-id` before it is
+counted or logged; an unreachable record is said aloud and counts as not confirmed.
 Dry run by default; --apply writes; --limit N caps the run.
 First run 2026-10-26: 204 missing, 200 logged in three minutes."""
-import os,re,sys,glob,sqlite3,subprocess,collections
-HOME=os.path.expanduser('~'); APPLY='--apply' in sys.argv
-LIM=int(sys.argv[sys.argv.index('--limit')+1]) if '--limit' in sys.argv else 10**9
-EXCL=('/_wt/','/.worktrees/','/_worktrees/','-wt/','-worktrees/','/.wt/','/ladder/runs/')
-files=[f for f in glob.glob(HOME+'/Projects/**/.claude/handoffs/*.md',recursive=True) if not any(x in f for x in EXCL)]
-files+=glob.glob(HOME+'/.claude/handoffs/*.md')
-by=collections.defaultdict(list)
-for f in files: by[os.path.basename(f)[:-3]].append(f)
-db=sqlite3.connect(HOME+'/Projects/notes-vault/data/notes.db')
-# Any live note with the id counts, whatever its source_app: a handoff logged by hand under
-# 'log' is covered, and log-session.sh refuses to write a second note with the same id.
-logged={r[0] for r in db.execute("SELECT source_id FROM notes WHERE source_id LIKE 'session-%' AND deleted_at IS NULL")}
-own={'session-'+s for s in by}
-def variants(s): return len({subprocess.run(['md5','-q',f],capture_output=True,text=True).stdout for f in by[s]})
-def suffixed(s): return sum(1 for i in logged if i.startswith('session-'+s+'-') and i not in own)
-# A filename shared by several repos with different content is logged by hand under
-# repo-suffixed ids; it is covered once there are at least as many of those as variants.
-nvar={s:variants(s) for s in by if len(by[s])>1}
-todo=sorted(s for s in by if 'session-'+s not in logged and not (nvar.get(s,1)>1 and suffixed(s)>=nvar[s]))
-amb=[s for s in todo if nvar.get(s,1)>1]
-print(f"missing {len(todo)}, ambiguous (skipped) {len(amb)}: {amb}")
-n=0
-for stem in todo:
-    if stem in amb: continue
-    f=sorted(by[stem])[0]
-    proj=f.split('/Projects/')[1].split('/')[0] if '/Projects/' in f else 'estate'
-    txt=open(f,errors='replace').read()
-    m=re.search(r'^#\s+(.+)$',txt,re.M); h1=m.group(1).strip() if m else stem
-    body=re.sub(r'^#.*$','',txt,flags=re.M); body=re.sub(r'^\s*[-*]\s+','',body,flags=re.M)
-    paras=[p.strip().replace('\n',' ') for p in re.split(r'\n\s*\n',body) if p.strip() and not p.strip().startswith(('```','|','<'))]
-    summ=' '.join(paras)[:600].rsplit(' ',1)[0] if paras else h1
-    summ+=f"\n\n(Summary extracted mechanically by handoff-vault-sweep; the handoff file is the record.)"
-    dm=re.match(r'(\d{4}-\d{2}-\d{2})',stem); date=dm.group(1) if dm else ''
-    title=f"Session: {proj} {h1}"[:140] if date in h1 else f"Session: {proj} {h1} ({date})"[:140]
-    args=[HOME+'/Projects/notes-vault/bin/log-session.sh',title,f"{proj},session",'session-'+stem,os.path.dirname(os.path.dirname(os.path.dirname(f))),f]
-    n+=1
-    if n>LIM: break
-    if APPLY:
-        r=subprocess.run(args,input=summ,capture_output=True,text=True); print(stem,'->',(r.stdout+r.stderr).strip().splitlines()[-1][:120])
-    else: print('DRY',stem,'|',title[:90],'|',summ[:120].replace('\n',' '))
+import os,re,sys,glob,sqlite3,subprocess,collections,json
+
+VAULT=os.path.expanduser('~')+'/Projects/notes-vault'
+def on_record(stem,run=subprocess.run):
+    """True when the vault of record holds a live session note for this handoff.
+    Raises RuntimeError when the record cannot be read: never guess 'missing'."""
+    r=run([sys.executable,'-m','notes_vault','remote','note-id','session','session-'+stem],
+          cwd=VAULT,capture_output=True,text=True,timeout=60)
+    try: d=json.loads(r.stdout)
+    except ValueError: d=None
+    if r.returncode!=0 or not isinstance(d,dict) or 'found' not in d:
+        raise RuntimeError(f"record unreadable for session-{stem}: rc={r.returncode} {(r.stderr or r.stdout).strip()[:120]}")
+    return bool(d['found']) and not d.get('deleted')
+def confirm_missing(todo,check=on_record):
+    """Drop the stems the record already holds; return (still_missing, unreadable)."""
+    miss,bad=[],[]
+    for s in todo:
+        try:
+            if not check(s): miss.append(s)
+        except Exception as e: bad.append((s,str(e))); miss.append(s)
+    return miss,bad
+
+def main():
+    HOME=os.path.expanduser('~'); APPLY='--apply' in sys.argv
+    LIM=int(sys.argv[sys.argv.index('--limit')+1]) if '--limit' in sys.argv else 10**9
+    EXCL=('/_wt/','/.worktrees/','/_worktrees/','-wt/','-worktrees/','/.wt/','/ladder/runs/')
+    files=[f for f in glob.glob(HOME+'/Projects/**/.claude/handoffs/*.md',recursive=True) if not any(x in f for x in EXCL)]
+    files+=glob.glob(HOME+'/.claude/handoffs/*.md')
+    by=collections.defaultdict(list)
+    for f in files: by[os.path.basename(f)[:-3]].append(f)
+    db=sqlite3.connect(HOME+'/Projects/notes-vault/data/notes.db')
+    # Any live note with the id counts, whatever its source_app: a handoff logged by hand under
+    # 'log' is covered, and log-session.sh refuses to write a second note with the same id.
+    logged={r[0] for r in db.execute("SELECT source_id FROM notes WHERE source_id LIKE 'session-%' AND deleted_at IS NULL")}
+    own={'session-'+s for s in by}
+    def variants(s): return len({subprocess.run(['md5','-q',f],capture_output=True,text=True).stdout for f in by[s]})
+    def suffixed(s): return sum(1 for i in logged if i.startswith('session-'+s+'-') and i not in own)
+    # A filename shared by several repos with different content is logged by hand under
+    # repo-suffixed ids; it is covered once there are at least as many of those as variants.
+    nvar={s:variants(s) for s in by if len(by[s])>1}
+    todo=sorted(s for s in by if 'session-'+s not in logged and not (nvar.get(s,1)>1 and suffixed(s)>=nvar[s]))
+    todo,bad=confirm_missing(todo)
+    for s,e in bad[:3]: print('WARN',e,file=sys.stderr)
+    if bad: print(f'WARN record unreadable for {len(bad)} handoff(s); counted as missing, local view only',file=sys.stderr)
+    amb=[s for s in todo if nvar.get(s,1)>1]
+    print(f"missing {len(todo)}, ambiguous (skipped) {len(amb)}: {amb}")
+    n=0
+    for stem in todo:
+        if stem in amb: continue
+        f=sorted(by[stem])[0]
+        proj=f.split('/Projects/')[1].split('/')[0] if '/Projects/' in f else 'estate'
+        txt=open(f,errors='replace').read()
+        m=re.search(r'^#\s+(.+)$',txt,re.M); h1=m.group(1).strip() if m else stem
+        body=re.sub(r'^#.*$','',txt,flags=re.M); body=re.sub(r'^\s*[-*]\s+','',body,flags=re.M)
+        paras=[p.strip().replace('\n',' ') for p in re.split(r'\n\s*\n',body) if p.strip() and not p.strip().startswith(('```','|','<'))]
+        summ=' '.join(paras)[:600].rsplit(' ',1)[0] if paras else h1
+        summ+=f"\n\n(Summary extracted mechanically by handoff-vault-sweep; the handoff file is the record.)"
+        dm=re.match(r'(\d{4}-\d{2}-\d{2})',stem); date=dm.group(1) if dm else ''
+        title=f"Session: {proj} {h1}"[:140] if date in h1 else f"Session: {proj} {h1} ({date})"[:140]
+        args=[HOME+'/Projects/notes-vault/bin/log-session.sh',title,f"{proj},session",'session-'+stem,os.path.dirname(os.path.dirname(os.path.dirname(f))),f]
+        n+=1
+        if n>LIM: break
+        if APPLY:
+            r=subprocess.run(args,input=summ,capture_output=True,text=True); print(stem,'->',(r.stdout+r.stderr).strip().splitlines()[-1][:120])
+        else: print('DRY',stem,'|',title[:90],'|',summ[:120].replace('\n',' '))
+
+if __name__=='__main__': main()
