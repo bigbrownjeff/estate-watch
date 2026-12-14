@@ -47,6 +47,13 @@ class WorkflowContractTest(unittest.TestCase):
             '"https://bluecamelconsulting.com/" reachable', self.text)
         self.assertIn('grep -Fqi -- "$marker" "$body"', self.text)
 
+    def test_gated_pages_dev_twins_are_probed_with_access_host(self):
+        for name in ("gated:cashflow-twin", "gated:launchpad-twin",
+                     "gated:puppy-twin"):
+            line = next(line for line in self.text.splitlines()
+                        if f'"{name}"' in line)
+            self.assertIn('.pages.dev/" gated "cold-waterfall-c527.cloudflareaccess.com"', line)
+
 
 if __name__ == "__main__":
     unittest.main()
