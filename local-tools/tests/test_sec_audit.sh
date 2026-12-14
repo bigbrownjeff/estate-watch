@@ -100,6 +100,8 @@ check "5 unit reviewers on sonnet, the checker and the cross-unit agent on opus"
   '[ "$(grep -c "^run-agents .*--model sonnet " "$CALL_LOG")" = 1 ] && [ "$(grep -c "^run-agents .*--model opus " "$CALL_LOG")" = 2 ]'
 check "5 every reviewer run carries a turn cap and a spend cap" \
   '[ "$(grep -c "^run-agents .*--max-turns [0-9]* --max-budget-usd [0-9.]*" "$CALL_LOG")" = "$(calls run-agents)" ]'
+check "5 the checker and the cross-unit agent get higher turn caps than a unit reviewer (board 2599)" \
+  '[ "$(grep "^run-agents .*--model sonnet " "$CALL_LOG" | sed -n "s/.*--max-turns \([0-9]*\) .*/\1/p")" = 20 ] && [ "$(grep "^run-agents .*--model opus .*=== FINDINGS" "$CALL_LOG" | sed -n "s/.*--max-turns \([0-9]*\) .*/\1/p")" -ge 40 ] && [ "$(grep "^run-agents .*--model opus .*=== CROSS-UNIT" "$CALL_LOG" | sed -n "s/.*--max-turns \([0-9]*\) .*/\1/p")" -ge 50 ]'
 
 # 5b. a report with a gap is still a report: exit 3 and a plain warning, never "not written"
 reset
