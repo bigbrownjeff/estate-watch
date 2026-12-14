@@ -39,6 +39,10 @@ UNIT_MODEL="${SEC_AUDIT_UNIT_MODEL:-sonnet}"
 CHECK_MODEL="${SEC_AUDIT_CHECK_MODEL:-opus}"
 EFFORT="${SEC_AUDIT_EFFORT:-medium}"
 MAX_AGENTS="${SEC_AUDIT_MAX_AGENTS:-10}"
+# Second-check and cross-unit prompts read many findings at once: 25 and 30 turns
+# ended error_max_turns twice each on a 32-unit audit (board 2599, 12 Dec 2026).
+CHECK_TURNS="${SEC_AUDIT_CHECK_TURNS:-45}"; CHECK_USD="${SEC_AUDIT_CHECK_USD:-5.00}"
+CROSS_TURNS="${SEC_AUDIT_CROSS_TURNS:-60}"; CROSS_USD="${SEC_AUDIT_CROSS_USD:-7.00}"
 CLAUDE_BIN="${SEC_AUDIT_CLAUDE:-claude}"
 
 say() { echo "sec-audit: $*"; }
@@ -134,7 +138,7 @@ agents "$UNIT_MODEL" 20 1.50 "$out/plan/packets" "$out/results" "=== REVIEW DATA
 # shellcheck disable=SC2086
 node "$SKILL/unit-review/merge-units.cjs" $M --check-packets "$out/check" || die 2 "merge failed"
 if [ -d "$out/check" ]; then
-  agents "$CHECK_MODEL" 25 3.00 "$out/check" "$out/check-results" "=== FINDINGS TO CHECK ===" 2 \
+  agents "$CHECK_MODEL" "$CHECK_TURNS" "$CHECK_USD" "$out/check" "$out/check-results" "=== FINDINGS TO CHECK ===" 2 \
     || say "a check prompt has no reply"
   # shellcheck disable=SC2086
   node "$SKILL/unit-review/merge-units.cjs" $M --verdicts "$out/check-results" || die 2 "merge of the verdicts failed"
@@ -143,7 +147,7 @@ node "$SKILL/unit-review/cross-unit.cjs" --report "$out/report/findings.json" --
   --out "$out/cross-unit" --repo "$REPO" || die 2 "cross-unit prompts were not written"
 if ls "$out/cross-unit"/x*.md >/dev/null 2>&1; then
   mkdir -p "$out/cross-unit-packets" && cp "$out/cross-unit"/x*.md "$out/cross-unit-packets/"
-  agents "$CHECK_MODEL" 30 4.00 "$out/cross-unit-packets" "$out/cross-unit-replies" "=== CROSS-UNIT DATA ===" 1 \
+  agents "$CHECK_MODEL" "$CROSS_TURNS" "$CROSS_USD" "$out/cross-unit-packets" "$out/cross-unit-replies" "=== CROSS-UNIT DATA ===" 1 \
     || say "the cross-unit agent left no reply"
   node "$SKILL/unit-review/cross-unit.cjs" --report "$out/report/findings.json" --packets "$out/cross-unit" \
     --replies "$out/cross-unit-replies" --out "$out/report" --repo "$REPO" || say "cross-unit merge failed"
