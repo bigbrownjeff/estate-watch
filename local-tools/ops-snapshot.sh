@@ -362,6 +362,7 @@ sync_dir "$OPS_HOME/.claude/failures/"       "claude/failures/"
 # registry.json + render.py, which is precisely why they don't belong in a backup.
 sync_dir "$OPS_HOME/.claude/links/"          "claude/links/"   "site" "site/**" "launchpad.html"
 sync_dir "$OPS_HOME/.claude/todos/"          "claude/todos/"
+sync_dir "$OPS_HOME/.claude/board-taxonomy/"  "claude/board-taxonomy/"
 sync_dir "$OPS_HOME/.claude/bundles/"        "claude/bundles/"
 sync_dir "$OPS_HOME/.claude/handoffs-archive/" "claude/handoffs-archive/"
 sync_dir "$OPS_HOME/.claude/projects/-Users-jeffpinto/memory/" "claude/memory/"
