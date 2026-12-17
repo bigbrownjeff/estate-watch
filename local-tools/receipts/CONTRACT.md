@@ -20,7 +20,7 @@ Each message that we send or receive gets a receipt. The receipt names the promi
 - **R-09** Each quote is word for word in the message (spaces and quote marks are made equal first). One false quote refuses the full reply.
 - **R-10** "None" has a reason from this list: kept, quoted_old, courtesy, hypothetical, third_party, information_only. "Kept" and "quoted_old" also need words from the message.
 - **R-11** A second reader with a different prompt reads each "none" on a message with a question mark, a future word or a date. It also reads a sample of all messages (`sample_pct`, default 10). Without it, the state is UNCHECKED and the message is not complete.
-- **R-12** If the second reader finds more, its items go into the receipt and `check` shows DISAGREE. The second reader cannot remove an item.
+- **R-12** If the second reader finds more, its items go into the receipt and `check` shows DISAGREE. The second reader cannot remove an item. A second reading of the same item (same side, same sort, one quote inside the other) is not a new item.
 - **R-13** If the reader gives no reply, or no message in the run gets a valid reading, the exit code is 2. `read` stops at `--max-usd`. Receipts that are already written stay.
 - **R-14** `read --dry-run` makes no call and writes nothing.
 

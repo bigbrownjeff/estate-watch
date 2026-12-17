@@ -455,6 +455,22 @@ class Sampled(Base):
         self.read_ok()
         self.assertEqual(len(self.receipt("send the list")["items"]), 2)
 
+    def test_R12_two_readings_of_one_sentence_are_one_item_with_the_longer_quote(self):
+        self.put("rec/chat/CHAT.md", "- I will send the list and call Lee on Monday.\n")
+        self.rules(("send the list", "first", promise("I will send the list")),
+                   ("send the list", "second", promise("I will send the list and call Lee on Monday")))
+        self.read_ok()
+        items = self.receipt("send the list")["items"]
+        self.assertEqual([i["quote"] for i in items], ["I will send the list and call Lee on Monday"])
+
+    def test_R12_a_shorter_second_quote_does_not_shorten_the_first(self):
+        self.put("rec/chat/CHAT.md", "- I will send the list and call Lee on Monday.\n")
+        self.rules(("send the list", "first", promise("I will send the list and call Lee on Monday")),
+                   ("send the list", "second", promise("I will send the list")))
+        self.read_ok()
+        self.assertEqual([i["quote"] for i in self.receipt("send the list")["items"]],
+                         ["I will send the list and call Lee on Monday"])
+
 
 class Budget(Base):
     def test_R13_no_reply_is_exit_2(self):

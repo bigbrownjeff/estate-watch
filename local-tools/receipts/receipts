@@ -64,6 +64,27 @@ Say "none" only when every sentence fails that question.
 """
 
 
+def merge_items(items, more):
+    """R-12: the first reading, with a quote made wider where the second reader quotes more, and the items only the second found."""
+    items, new, have = list(items), [], {i["item"] for i in items}
+    for i in more:
+        if i["item"] in have:
+            continue
+        same = [n for n, k in enumerate(items) if same_item(i, k)]
+        if not same:
+            new.append(dict(i, found_by="second"))
+        elif len(same) == 1 and len(norm(i["quote"])) > len(norm(items[same[0]]["quote"])):
+            items[same[0]] = dict(i, found_by=items[same[0]]["found_by"])
+    return items, new
+
+
+def same_item(a, b):
+    """Two readings of one item: the same side, the same sort, and one quote inside the other. A shared wording is not enough."""
+    sort = lambda x: x["kind"] in ("ask", "wait")
+    qa, qb = norm(a["quote"]), norm(b["quote"])
+    return sort(a) == sort(b) and a["owes"][:2] == b["owes"][:2] and (qa in qb or qb in qa)
+
+
 class Stop(Exception):
     """The run cannot give an answer: exit 2."""
 
@@ -376,8 +397,7 @@ class Job:
         second = None
         if self.needs_second(m, none):
             more, _ = self.parse(m, left(self.ask(m, "second", left())))
-            have = {i["item"] for i in items}   # R-12: only an exact repeat is the same item
-            new = [dict(i, found_by="second") for i in more if i["item"] not in have]
+            items, new = merge_items(items, more)
             second = {"agreed": not new and bool(items) == bool(more)}
             items, none = items + new, None if new else none
         self.write(m, items, none, who, second)
