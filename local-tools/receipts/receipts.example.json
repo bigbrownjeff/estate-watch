@@ -1,0 +1,18 @@
+{
+  "projects": {
+    "example": {
+      "root": "~/Projects/example-client",
+      "us": "Pat Example and the Example Studio team",
+      "start_date": "2026-01-05",
+      "register": "record/commitments.tsv",
+      "store_dir": "record",
+      "sample_pct": 10,
+      "max_chars": 12000,
+      "sources": [
+        {"name": "sent", "split": "file", "globs": ["record/sent/*AS-SENT.md"]},
+        {"name": "chat", "split": "entry", "globs": ["record/intake/**/CHAT-*.md"]},
+        {"name": "calls", "split": "section", "globs": ["record/calls/*/CALL-*.md"]}
+      ]
+    }
+  }
+}

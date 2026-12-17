@@ -50,6 +50,11 @@ Which family a note joins, and which notes stay single, is decided by a private 
 is never kept in this repository. It was run by hand on 2026-11-27 (462 files) and as this tool's first pass on 2026-12-12 (92 files). It needs Jeff's word, a
 full copy of the tree first, and no other session writing memory. Test: `python3 local-tools/tests/test_memory_family_merge.py`.
 
+`local-tools/receipts/receipts` gives each sent or received message a receipt: the promises and asks in it, or "none" and a
+reason. Code decides what must be read, a model reads one message at a time with no tools, and code checks each quote word for
+word. The contract is `local-tools/receipts/CONTRACT.md`. The real config (`~/.claude/bin/receipts.json`) names private paths and
+is never kept in this repository. Tests: `python3 -m unittest discover -s tests`; mutants: `local-tools/receipts/tests/mutants.py`.
+
 `local-tools/log-rotate.py` is the versioned source for rotate-with-retention on logs
 that grow without bound (board#1125: `/opt/homebrew/var/log/ollama.log` had no rotation
 of any kind and is the only record of ollama model usage, so it is copy-truncated and
