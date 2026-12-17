@@ -27,7 +27,7 @@ Each message that we send or receive gets a receipt. The receipt names the promi
 ## Closing
 - **R-15** An item is resolved if the register has a row with its id in `id`, `covers` or `source_ids`, if `resolve --register` names a real row, or if `resolve --disposition` has a proof.
 - **R-16** A proof is `path::words`. The file is under the root, and the words are in it. `check` opens the proof again each time.
-- **R-17** For "kept", the words are not the promise itself, and the file is not older than the message.
+- **R-17** For "kept", the words are not the promise itself, and the file has a date in its path that is not older than the message.
 - **R-18** `check` gives 0 only if each owed message has a valid receipt and each item is resolved. Open items of a message that is no longer there are listed as GONE.
 - **R-19** `check` shows NEW lines first, then our items, with 25 lines at most and the counts last. Only a printed line becomes "seen".
 - **R-20** No command writes to the register. `receipts-proposed.tsv` is made again after each write, with one row of 14 columns for each open item. To accept a row, copy it into the register.
@@ -40,6 +40,7 @@ Each message that we send or receive gets a receipt. The receipt names the promi
 3. **Resolutions are separate lines in the store.** An append-only file cannot change a receipt.
 
 ## Known limits
+- Sections that start with the same eight words share an id base. A new section above them makes the others UNREAD, and they are read again.
 - The tool reads files, not mailboxes. A sent mail with no file in the record has no message here.
 - If both readers miss an item, no code finds it.
 - A proof shows that words exist. It does not show that they answer the promise.

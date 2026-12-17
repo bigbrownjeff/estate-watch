@@ -322,7 +322,9 @@ class Job:
             if norm(words) in item["quote"] or item["quote"] in norm(words):
                 return "the promise is not proof that it was kept"
             when = ["-".join(t) for t in ISO.findall(path)]
-            if when and m and m["date"] and max(when) < min([m["date"]] + ["-".join(t) for t in ISO.findall(m["path"])]):
+            if not when:
+                return "the proof file has no date in its path"
+            if m and m["date"] and max(when) < min([m["date"]] + ["-".join(t) for t in ISO.findall(m["path"])]):
                 return "the proof is older than the message"
         return ""
 
