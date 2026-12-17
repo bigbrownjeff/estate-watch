@@ -548,6 +548,12 @@ class Closing(Base):
                 self.assertEqual(self.resolve("kept", proof)[0], 1)
         self.assertEqual(self.resolve("kept", "rec/proofs/2030-03-07-later.md::the crate list is attached")[0], 0)
 
+    def test_R17_a_proof_file_with_no_date_in_its_path_is_refused(self):
+        self.put("rec/proofs/latest.md", "Lee, the crate list is attached here.")
+        code, out = self.resolve("kept", "rec/proofs/latest.md::the crate list is attached")
+        self.assertEqual(code, 1)
+        self.assertIn("no date", out)
+
     def test_R18_check_is_0_only_when_all_read_and_resolved_and_gone_items_are_listed(self):
         self.assertEqual(self.go("check")[0], 1)
         self.put("rec/reg.tsv", REG + "%s\t\t\tOPEN\t\t\t\n" % self.item)
