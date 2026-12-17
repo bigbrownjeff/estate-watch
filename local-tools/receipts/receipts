@@ -32,7 +32,7 @@ DMY = re.compile(r"(?<!\d)(\d{1,2}) " + MON + r"\b(?:,? (20\d\d))?", re.I)
 MDY = re.compile(r"\b" + MON + r" (\d{1,2})(?!\d)(?:,? (20\d\d))?", re.I)
 # A "none" on a message with any of these always gets a second reader. Wide on purpose.
 TRIGGER = re.compile(
-    r"\?|\d{1,2}[:/.]\d\d|'ll\b|\b(will|shall|going to|would|could|can|may|might|please|need\w*|owe[ds]?|"
+    r"[?\uff1f\u00bf]|\d{1,2}[:/.]\d\d|'ll\b|\b(will|shall|going to|would|could|can|may|might|please|need\w*|owe[ds]?|"
     r"wait\w*|send\w*|share|promis\w*|happy to|glad to|let (me|us) know|just (say|ask|name)|follow\w* up|"
     r"get back|to do|todo|pending|open|soon|later|tomorrow|tonight|today|next|until|"
     r"mon|tue|wed|thu|fri|sat|sun|mon\w*day|tues\w*|wednes\w*|thurs\w*|fri\w*|week|month)\b", re.I)
@@ -80,6 +80,11 @@ def norm(s):
     for a, b in (("‘", "'"), ("’", "'"), ("“", '"'), ("”", '"'), (" ", " ")):
         s = s.replace(a, b)
     return " ".join(s.split())
+
+
+def nwords(s):
+    """Words; a CJK or kana character counts as one, since that script has no spaces."""
+    return len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]|[^\s\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+", s))
 
 
 def dates(text, year):
@@ -220,7 +225,7 @@ class Job:
             raise Stop("register: %s" % e)
         self.linked = {}
         for r in self.rows.values():
-            for x in [r["id"]] + re.findall(r"R-[0-9a-f]{10}", "%s %s" % (r.get("covers"), r.get("source_ids"))):
+            for x in [r["id"]] + re.findall(r"(?<![0-9a-zA-Z-])R-[0-9a-f]{10}(?![0-9a-zA-Z])", "%s %s" % (r.get("covers"), r.get("source_ids"))):
                 self.linked[x] = r["id"]
 
     def append(self, rec):
@@ -256,7 +261,7 @@ class Job:
         text = norm(m["text"])
 
         def quoted(q, what):
-            if not isinstance(q, str) or len(norm(q).split()) < 2 or len(q) > 800 or norm(q) not in text:
+            if not isinstance(q, str) or nwords(norm(q)) < 2 or len(q) > 800 or norm(q) not in text:
                 raise Refused("%s is not word for word in the message" % what)
             return norm(q)
         if isinstance(d, dict) and set(d) == {"none"} and isinstance(d["none"], dict):
@@ -306,7 +311,7 @@ class Job:
         full = os.path.realpath(os.path.join(self.root, path))
         if disposition not in REASONS:
             return "disposition is not in the list"
-        if not path or len(norm(words).split()) < 2 or not full.startswith(self.root + os.sep) or not os.path.isfile(full):
+        if not path or nwords(norm(words)) < 2 or not full.startswith(self.root + os.sep) or not os.path.isfile(full):
             return "proof must be 'path::words' and the file must be under the root"
         try:
             if norm(words) not in norm(open(full, encoding="utf-8").read()):
@@ -369,9 +374,8 @@ class Job:
         second = None
         if self.needs_second(m, none):
             more, _ = self.parse(m, left(self.ask(m, "second", left())))
-            words = [set(i["quote"].lower().split()) for i in items]
-            new = [dict(i, found_by="second") for i in more if not any(
-                len(w & set(i["quote"].lower().split())) >= 0.6 * min(len(w), len(i["quote"].split())) for w in words)]
+            have = {i["item"] for i in items}   # R-12: only an exact repeat is the same item
+            new = [dict(i, found_by="second") for i in more if i["item"] not in have]
             second = {"agreed": not new and bool(items) == bool(more)}
             items, none = items + new, None if new else none
         self.write(m, items, none, who, second)
@@ -495,7 +499,9 @@ def cmd_check(j, a):
     rows = [(k, "NEW " + v) for k, v in rows if k not in seen] + [(k, "    " + v) for k, v in rows if k in seen]
     say([v for _, v in rows], "owed %d, not read %d, items not resolved %d" % (len(owed), len(unread), len(items)))
     keys = {k for k, _ in rows}   # only a line that was printed counts as seen
-    json.dump(sorted((seen if j.only else seen & keys) | {k for k, _ in rows[:MAX_LINES]}), open(seen_file, "w"))
+    with open(seen_file + ".tmp", "w") as f:
+        json.dump(sorted((seen if j.only else seen & keys) | {k for k, _ in rows[:MAX_LINES]}), f)
+    os.replace(seen_file + ".tmp", seen_file)
     return 1 if rows else 0
 
 
@@ -577,7 +583,7 @@ def main(argv=None):
     except Refused as e:
         print("REFUSED: %s" % e, file=sys.stderr)
         return 1
-    except (Stop, OSError) as e:
+    except (Stop, OSError, ValueError) as e:   # ValueError: a damaged baseline or seen file
         print("COULD NOT RUN: %s" % e, file=sys.stderr)
         return 2
 
