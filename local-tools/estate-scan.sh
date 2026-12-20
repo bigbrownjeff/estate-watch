@@ -50,15 +50,20 @@ umask 077
 
 # Print "<count>" of gitleaks findings, and append "rule file short-commit line" lines to $2.
 gl_summary() { python3 -I - "$1" "$2" <<'PY'
-import json, sys
+import json, re, sys
 try:
     d = json.load(open(sys.argv[1])) or []
 except Exception:
     print(-1); sys.exit(0)
+# A value whose own field name says it is a digest (key_sha256, body_sha1) is not a credential.
+digest = re.compile(r'^["\']?\w*sha(1|256|384|512)\w*["\']?\s*[:=]', re.I)
+kept = [f for f in d if not (f.get("RuleID") == "generic-api-key" and digest.match(f.get("Match") or ""))]
 with open(sys.argv[2], "w") as o:
-    for f in d:
+    for f in kept:
         o.write("%s %s %s:%s\n" % (f.get("RuleID"), f.get("File"), (f.get("Commit") or "")[:8], f.get("StartLine")))
-print(len(d))
+    if len(kept) < len(d):
+        o.write("skipped %d digest-labelled value(s)\n" % (len(d) - len(kept)))
+print(len(kept))
 PY
 }
 # Print "<total> <critical> <high> <medium> <low> <unknown>" of osv advisory groups.
