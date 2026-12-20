@@ -127,7 +127,7 @@ HANDOFF_EOF
   crm_db="$HOME/Projects/outbound_with_jeff_and_marv/data/crm.db"
   if [ -f "$crm_db" ]; then
     crm_sql="select id,name,company,status,next_step_date,substr(next_step,1,80) from contacts where next_step_date is not null and next_step_date < date('now') and status not in ('lost','retired-task') order by next_step_date limit 40;"
-    if crm_rows=$(sqlite3 -readonly -separator '|' "$crm_db" "$crm_sql" 2>&1); then
+    if crm_rows=$(sqlite3 -separator '|' "$crm_db" "$crm_sql" 2>&1); then
       if [ -n "$crm_rows" ]; then
         echo '```'
         echo "id|name|company|status|next_step_date|next_step"
