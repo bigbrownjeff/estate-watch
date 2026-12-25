@@ -373,6 +373,14 @@ class Reading(Base):
         self.assertIn("word for word", out)
         self.assertNotIn(self.mid("send the list"), [r.get("id") for r in self.store()])
 
+    def test_R09_a_one_word_quote_is_refused_by_its_own_name(self):
+        self.put("rec/chat/CHAT.md", "- He offers to set up the meeting. Thoughts?\n")
+        self.rules(("set up the meeting", "*", promise("Thoughts?")))
+        code, out = self.go("read")
+        self.assertIn("fewer than two words", out)
+        self.assertNotIn("word for word", out)
+        self.assertNotIn(self.mid("set up the meeting"), [r.get("id") for r in self.store()])
+
     def test_R09_non_english_quotes_are_accepted(self):
         self.put("rec/chat/CHAT.md", "- Je vous enverrai le fichier demain.\n- 明天我会把文"
                  "件发给你。\n")

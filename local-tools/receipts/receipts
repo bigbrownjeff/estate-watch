@@ -56,7 +56,8 @@ Answer with ONE JSON object and nothing else, in one of these two forms:
 {"items":[{"kind":"promise|ask|offer|wait","owes":"us: name|them: name","quote":"...","due":"YYYY-MM-DD, words, or null"}]}
 {"none":{"reason":"kept|quoted_old|courtesy|hypothetical|third_party|information_only","words":"..."}}
 "owes" names who must act next. "quote" and "words" are copied exactly from the message, character for
-character, with no added dots: the shortest full clause. For "kept", "words" must show the delivery."""
+character, with no added dots: the shortest full clause of at least two words (for a one-word question
+such as "Thoughts?", copy it together with the words before it). For "kept", "words" must show the delivery."""
 SECOND = """You are the second reader, a strict auditor. Another reader read this message and may have missed a
 commitment. Look at each sentence for an owner, a question, an offer, a future action or a date, in
 any grammar, and ask: "if nobody writes this down, will a person be let down?" Report each such item.
@@ -282,6 +283,8 @@ class Job:
         text = norm(m["text"])
 
         def quoted(q, what):
+            if isinstance(q, str) and nwords(norm(q)) < 2 and norm(q) in text:
+                raise Refused("%s has fewer than two words" % what)
             if not isinstance(q, str) or nwords(norm(q)) < 2 or len(q) > 800 or norm(q) not in text:
                 raise Refused("%s is not word for word in the message" % what)
             return norm(q)
