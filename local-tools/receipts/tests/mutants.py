@@ -30,6 +30,7 @@ MUTANTS = [
     ("R-11", "sample ignored", '% 100 < self.pct', '% 100 < 0'),
     ("R-12", "second reader replaces the first", 'items, none = items + new,', 'items, none = new or items,'),
     ("R-12", "second items are lost", 'new.append(dict(i, found_by="second"))', 'pass'),
+    ("R-09", "a one-word quote is called a false quote", 'raise Refused("%s has fewer than two words" % what)', 'raise Refused("%s is not word for word in the message" % what)'),
     ("R-13", "a run with no valid reading is not exit 2", 'if t and not good:', 'if False:'),
     ("R-13", "budget ignored", 'if spent[0] >= a.max_usd:', 'if False:'),
     ("R-13", "reader failure is skipped", 'raise Stop("the reader gave no valid reply', 'raise Refused("the reader gave no valid reply'),
