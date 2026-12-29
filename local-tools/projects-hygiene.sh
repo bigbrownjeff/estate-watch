@@ -86,6 +86,18 @@ no_remote=$(echo "$facts" | awk -F'|' '$8=="no-upstream"' | wc -l | tr -d ' ')
   echo '```'
 } >> "$report" || true
 
+# Decision-card reconcile watch (2026-12-29, Jeff: "set a watch ... if it's
+# needed going forward"). One line; files ONE deduped card when a pass is due
+# (10 or more new decision cards since the last pass, or 60 days). The pass
+# itself is agent work on a walk, never run from here.
+{
+  echo
+  echo "## Decision cards: reconcile watch"
+  echo '```'
+  /usr/bin/python3 "$HOME/.claude/bin/intent-reconcile-due.py" --file 2>&1
+  echo '```'
+} >> "$report" || true
+
 # Monday sweep data pull (2026-08-31, board card T-1818 item 1). Folds
 # board-advisor's weekly open-threads DATA PULL into the unattended Sunday
 # run so it stops depending on a human remembering to run it. This section
