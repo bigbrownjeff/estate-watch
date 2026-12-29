@@ -115,6 +115,8 @@ jobs:
           check_url "pitch:grand-canyon"   "https://grand-canyon.jeffpinto.com/" public "" "Grand Canyon Education"
           check_url "pitch:covista"        "https://covista.jeffpinto.com/" public "" "Three reads of Covista"
           check_url "pitch:clearshift"     "https://clearshift.jeffpinto.com/" public "" "ClearShift"
+          check_url "pitch:mosai"          "https://mosai.jeffpinto.com/" public "" "Middle of the journey"
+          check_url "limina-audit"         "https://limina-audit.bluecamelconsulting.com/" public "" "Limina prevalence audit"
           # Review bundles moved to opaque bcc-review-<8char> hosts on 2026-09-12 (Jeff:
           # anonymise the hostname, do not gate). The client-named projects are KEPT
           # and serve a 316-byte "Not available" blank so nobody else can claim the
